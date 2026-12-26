@@ -4,10 +4,13 @@
 ; Adds Translate and Dictionary to the selection menu for a PDF's or
 ; EPUB's own text, like upstream, but needs no API key and no account:
 ;
-;   Dictionary  Wiktionary's free REST API (en.wiktionary.org). English and
+;   Dictionary  First an offline copy of Wiktionary in
+;               /home/root/.local/share/remarkable-dictionary/ (built by
+;               tools/build_offline_dictionary.py), then Wiktionary's free REST
+;               API (en.wiktionary.org) for anything it doesn't have. English and
 ;               French senses come first, so a French word shows its English
 ;               meaning. Tries the word as selected, then lower case, then
-;               without a French elision (l', d', qu'...). If Wiktionary
+;               without a French elision (l', d', qu'...). Online, if Wiktionary
 ;               refuses the request, falls back to the Free Dictionary API
 ;               (api.dictionaryapi.dev, English only).
 ;   Translate   Google Translate's keyless web endpoint (translate.googleapis.com,
@@ -17,7 +20,8 @@
 ;               anonymous API (api.mymemory.translated.net, about 5000
 ;               characters a day; it keeps what it translates in its memory).
 ;
-; Both need Wi-Fi, and what you select is sent to those services.
+; Translate needs Wi-Fi, and so does Dictionary for words it doesn't have
+; offline; what goes online is sent to those services.
 ; Debug lines go to the journal with the prefix "[dict]".
 
 AFFECT [[12259112214001761982]]
@@ -159,6 +163,8 @@ INSERT {
             var FREE = "https://api.dictionaryapi.dev/api/v2/entries/en/";
             var HDRS = { "Api-User-Agent": "RemarkableDictionary-keyless (https://github.com/yeled/RemarkableDictionary)" };
             var LIMIT = 280;
+            var DICT = "file:///home/root/.local/share/remarkable-dictionary/";
+            var NAMES = { en: "English", fr: "French" };
             ~&233724020023100&~.log("[dict] define: " + raw);
 
             function say(text, sticky) {
@@ -212,6 +218,34 @@ INSERT {
             }
             function cut(s, n) {
                 return s.length <= n ? s : s.slice(0, n).replace(/\s+\S*$/, "") + "\u2026";
+            }
+            function shard(key) {
+                var h = 0x811c9dc5;
+                for (var i = 0; i < key.length; i++) {
+                    h ^= key.charCodeAt(i);
+                    h = Math.imul(h, 0x01000193) >>> 0;
+                }
+                return ("000" + (h % 8192).toString(16)).slice(-4);
+            }
+            function local(w) {
+                var comp = Qt.createComponent(DICT + shard(w.toLowerCase()) + ".qml");
+                if (comp.status !== Component.Ready) {
+                    ~&233724020023100&~.log("[dict] no offline dictionary: " + comp.errorString());
+                    return null;
+                }
+                var obj = comp.createObject(null);
+                if (!obj) return null;
+                var out = [];
+                if (Object.prototype.hasOwnProperty.call(obj.d, w)) {
+                    var rows = obj.d[w];
+                    for (var i = 0; i < rows.length; i++) {
+                        var row = rows[i];
+                        var code = row[0];
+                        out.push({ lang: NAMES[code] || code, pos: row[1], def: row[2] });
+                    }
+                }
+                obj.destroy();
+                return out;
             }
             function senses(body) {
                 var keys = [], out = [], i, j, d, k;
@@ -292,7 +326,7 @@ INSERT {
 
             function fallback(c) {
                 get(FREE + encodeURIComponent(c.toLowerCase()), {}, function(status, body) {
-                    if (status === 0) { finish("Network error. Check your Wi-Fi connection.", false); return; }
+                    if (status === 0) { finish(offlineMiss ? "No entry for \u201c" + word + "\u201d offline, and no network to look online." : "Network error. Check your Wi-Fi connection.", false); return; }
                     var list = [];
                     if (status === 200 && body instanceof Array) {
                         for (var i = 0; i < body.length; i++) {
@@ -317,7 +351,7 @@ INSERT {
                 }
                 var c = cands[next++];
                 get(WIKT + encodeURIComponent(c.replace(/ /g, "_")), HDRS, function(status, body) {
-                    if (status === 0) { finish("Network error. Check your Wi-Fi connection.", false); return; }
+                    if (status === 0) { finish(offlineMiss ? "No entry for \u201c" + word + "\u201d offline, and no network to look online." : "Network error. Check your Wi-Fi connection.", false); return; }
                     if (status === 403 || status === 429 || status >= 500) { fallback(c); return; }
                     var list = (status === 200 && body) ? senses(body) : [];
                     if (!list.length) { lookup(); return; }
@@ -326,7 +360,23 @@ INSERT {
                     finish(format(c, common.length ? list.concat(proper) : list), true);
                 });
             }
-            lookup();
+            var offlineMiss = false;
+            function offline() {
+                var held = [];
+                for (var i = 0; i < cands.length; i++) {
+                    var list = local(cands[i]);
+                    if (list === null) return false;
+                    if (!list.length) continue;
+                    var common = list.filter(function(x) { return x.pos !== "proper noun"; });
+                    if (!common.length && i < cands.length - 1) { if (!held.length) held = list; continue; }
+                    finish(format(cands[i], common.length ? list.concat(held) : list), true);
+                    return true;
+                }
+                if (held.length) { finish(format(word, held), true); return true; }
+                offlineMiss = true;
+                return false;
+            }
+            if (!offline()) lookup();
         }
     }
 
