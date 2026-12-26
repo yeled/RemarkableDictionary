@@ -16,11 +16,10 @@ import QtQuick
 
 Item {
     id: panel
-    // On the Move (OS 3.29.1.0, Qt 6.10.3) the item the mod passes as parent
-    // has the screen's width but no height, and the window's size is only
-    // known a moment after the panel is created. Take the size from the window,
-    // then the parent, ignoring anything implausibly small, then the Move's
-    // 9:16 shape. The parent is at the screen's top left.
+    // On the Move (OS 3.29.1.0, Qt 6.10.3) the parent is the window's root
+    // item, 954x1696 at scale 1. Take the size from the window, then the
+    // parent, ignoring anything implausibly small, then a 9:16 shape. The
+    // parent is at the screen's top left.
     function plausible(v) { return v > 100 ? v : 0; }
     readonly property real screenWidth: plausible(Window.width) || plausible(parent ? parent.width : 0) || 340
     readonly property real screenHeight: plausible(Window.height) || plausible(parent ? parent.height : 0)
@@ -41,6 +40,13 @@ Item {
     function log(message) {
         console.log("[dict] panel " + message);
     }
+    // Logs the layout once per event loop pass, however often it changes.
+    function report() {
+        var h = body.item ? body.item.height : -1;
+        log("layout: card " + card.width + "x" + card.height + ", entries " + h
+            + (body.item ? " (" + body.item.children.length + " items)" : "")
+            + ", text " + flick.contentHeight + ", pages " + footer.pages);
+    }
     function close() {
         log("closing");
         panel.visible = false;
@@ -54,6 +60,13 @@ Item {
         return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     }
 
+    // Notes any touch on the screen while the panel is up, without taking it
+    // from the page, to show whether input reaches the panel at all.
+    PointHandler {
+        onActiveChanged: if (active) panel.log("touch at " + Math.round(point.position.x) + "," + Math.round(point.position.y)
+                                               + " by " + (point.device ? point.device.name || point.device.type : "?"))
+    }
+
     Component.onCompleted: {
         try {
             log("created: window " + Window.width + "x" + Window.height
@@ -65,25 +78,15 @@ Item {
         } catch (e) {
             log("created, but logging failed: " + e);
         }
+        Qt.callLater(panel.loadEntries);
     }
-
-    // The meanings are laid out a moment after the card is drawn, so the
-    // journal shows whether the card itself or its contents is the problem.
-    Timer {
-        interval: 150
-        running: true
-        onTriggered: {
-            panel.log("laying out the entries");
-            body.active = true;
-        }
-    }
-    Timer {
-        id: report
-        interval: 500
-        onTriggered: panel.log("shown: window " + panel.Window.width + "x" + panel.Window.height
-                               + ", panel " + panel.width + "x" + panel.height + ", unit " + panel.unit
-                               + ", card " + card.width + "x" + card.height + ", text " + flick.contentHeight
-                               + ", pages " + footer.pages)
+    // The meanings are laid out after the card is drawn, so the journal shows
+    // whether the card itself or its contents is the problem. Qt.callLater,
+    // not a Timer: on the Move, QML Timers never fire (they run on the
+    // animation clock, which xochitl doesn't drive).
+    function loadEntries() {
+        log("laying out the entries");
+        body.active = true;
     }
 
     component PanelButton: Rectangle {
@@ -102,11 +105,13 @@ Item {
             color: "black"
             font.pixelSize: panel.unit
         }
-        MouseArea {
-            anchors.fill: parent
+        // TapHandler, not MouseArea: xochitl delivers finger and pen input as
+        // touch and tablet events, which a MouseArea never sees there.
+        TapHandler {
             enabled: button.enabled
-            onPressed: panel.log("press on " + button.label)
-            onClicked: button.tapped()
+            gesturePolicy: TapHandler.ReleaseWithinBounds
+            onPressedChanged: if (pressed) panel.log("press on " + button.label)
+            onTapped: button.tapped()
         }
     }
 
@@ -126,7 +131,8 @@ Item {
                                        + Math.round(panel.unit * 0.4)
         // 80% of the screen, or less for a short entry once it is laid out.
         readonly property real full: Math.round(panel.height * 0.8)
-        readonly property real fit: body.item ? Math.ceil(chrome + body.item.height) + 2 : full
+        readonly property real fit: body.item && isFinite(body.item.height) && body.item.height > 0
+                                    ? Math.ceil(chrome + body.item.height) + 2 : full
         x: panel.unit
         y: Math.round(panel.unit * 2.5)
         width: panel.width - 2 * panel.unit
@@ -134,10 +140,14 @@ Item {
         color: "white"
         border.color: "black"
         border.width: Math.max(2, Math.round(panel.unit / 7))
+        onHeightChanged: Qt.callLater(panel.report)
 
-        // Taps on the card don't reach the page underneath.
-        MouseArea {
+        // Touches on the card don't reach the page underneath. A TapHandler
+        // can't stop them (the page's own handlers still see them); a
+        // MultiPointTouchArea takes them, and mouse presses too.
+        MultiPointTouchArea {
             anchors.fill: parent
+            mouseEnabled: true
             onPressed: panel.log("press on the card")
         }
 
@@ -199,8 +209,8 @@ Item {
                 active: false
                 sourceComponent: entriesView
                 onLoaded: {
-                    panel.log("entries laid out: " + item.height + " high");
-                    report.start();
+                    panel.log("entries loaded: " + item.height + " high");
+                    Qt.callLater(panel.report);
                 }
             }
         }
@@ -257,6 +267,7 @@ Item {
             id: content
             width: body.width
             spacing: panel.unit
+            onHeightChanged: Qt.callLater(panel.report)
 
             Repeater {
                 model: panel.entries
