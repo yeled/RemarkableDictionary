@@ -105,13 +105,17 @@ Item {
             color: "black"
             font.pixelSize: panel.unit
         }
-        // TapHandler, not MouseArea: xochitl delivers finger and pen input as
-        // touch and tablet events, which a MouseArea never sees there.
+        // TapHandler, not MouseArea: on the Move no MouseArea in the panel ever
+        // responded to a finger. Buttons act on the press, not the release,
+        // in case the app takes the rest of the touch away.
         TapHandler {
             enabled: button.enabled
-            gesturePolicy: TapHandler.ReleaseWithinBounds
-            onPressedChanged: if (pressed) panel.log("press on " + button.label)
-            onTapped: button.tapped()
+            onPressedChanged: {
+                if (!pressed)
+                    return;
+                panel.log("press on " + button.label);
+                button.tapped();
+            }
         }
     }
 
