@@ -34,7 +34,7 @@ are upstream's, unchanged, and still call the Claude API.
 The quickest way is the prebuilt copy in this fork's
 [dictionary-full-2026-10-01 release](https://github.com/yeled/RemarkableDictionary/releases/tag/dictionary-full-2026-10-01)
 (120 MB download, 333 MB unpacked, about 470 MB on disk). It includes
-`Panel.qml`. On the tablet, this replaces any earlier copy:
+the panel. On the tablet, this replaces any earlier copy:
 
 ```sh
 rm -rf /home/root/.local/share/remarkable-dictionary; mkdir -p /home/root/.local/share && wget -qO- https://github.com/yeled/RemarkableDictionary/releases/download/dictionary-full-2026-10-01/remarkable-dictionary-full.tar.gz | tar -xzf - -C /home/root/.local/share
@@ -45,14 +45,26 @@ The earlier [dictionary-2026-10-01](https://github.com/yeled/RemarkableDictionar
 release (one meaning per entry, 8192 files in one folder) only works with
 the qmd from before the panel.
 
-The panel is `panel/Panel.qml` in this repository, plain QML that the mod
-loads from the dictionary folder. To change how it looks, edit it and copy
-it to `/home/root/.local/share/remarkable-dictionary/Panel.qml`, then
-restart xochitl; the mod itself doesn't need reinstalling. On the tablet:
+The panel is the three files in `panel/`, plain QML and JavaScript that
+the mod loads from the dictionary folder. `PanelView.qml` is the panel
+itself; to change how it looks, edit it and copy it to
+`/home/root/.local/share/remarkable-dictionary/`, then restart xochitl. The
+mod itself doesn't need reinstalling. To update all three on the tablet:
 
 ```sh
-wget -O /home/root/.local/share/remarkable-dictionary/Panel.qml https://raw.githubusercontent.com/yeled/RemarkableDictionary/keyless/panel/Panel.qml
+cd /home/root/.local/share/remarkable-dictionary && for f in Panel.qml PanelView.qml launch.js; do wget -O $f https://raw.githubusercontent.com/yeled/RemarkableDictionary/keyless/panel/$f; done
 ```
+
+GitHub's raw links can serve an old copy for a few minutes after a push;
+a commit id in place of `keyless` avoids that.
+
+Why three files: the mod runs inside the text-selection popup, and xochitl
+tears the popup down as soon as the selection closes. Anything created in
+the popup's QML context stays on screen but stops working: no taps, no
+timers, no layout updates. So `Panel.qml`, which the mod creates, only
+hands the word and entries to `launch.js`, a `.pragma library` script.
+`Qt.createComponent` called from such a script uses the engine's root
+context, which lasts as long as the app, and opens `PanelView.qml` there.
 
 To build it yourself instead:
 
@@ -72,7 +84,7 @@ tar -C build -czf - remarkable-dictionary | \
 It keeps up to 12 meanings of each Wiktionary entry, two examples per
 meaning, pronunciation, main forms and etymology, in 65,536 small QML files
 in 256 folders, which the mod loads one at a time. The build copies
-`panel/Panel.qml` and an `ATTRIBUTION.txt` in too. The data is Wiktionary's,
+the panel's files and an `ATTRIBUTION.txt` in too. The data is Wiktionary's,
 under CC BY-SA 4.0 and the GFDL; it isn't in this repository.
 
 Debug lines go to the journal (`journalctl -u xochitl | grep '\[dict\]'`).

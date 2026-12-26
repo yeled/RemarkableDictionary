@@ -10,7 +10,7 @@ The inputs are kaikki.org's extracts of English Wiktionary, one per language
 are shown before its French ones.
 
 OUT_DIR gets 65536 small QML files in 256 folders, xx/xxxx.qml, plus the
-panel (panel/Panel.qml) and ATTRIBUTION.txt. Each file is a QtObject whose
+panel (the files in panel/) and ATTRIBUTION.txt. Each file is a QtObject whose
 property d maps a word, exactly as Wiktionary spells it, to its entries:
 
     [language code, part of speech, pronunciation, forms, etymology, senses]
@@ -30,6 +30,8 @@ import os
 import shutil
 import sys
 
+# The panel: Panel.qml is what the mod loads; it opens PanelView.qml through launch.js.
+PANEL_FILES = ("Panel.qml", "PanelView.qml", "launch.js")
 SHARDS = 65536
 MAX_ENTRIES = 6       # per word and language
 MAX_SENSES = 12       # per entry
@@ -237,7 +239,8 @@ def main(out_dir, *inputs):
         total += len(data)
         biggest = max(biggest, len(data))
     here = os.path.dirname(os.path.abspath(__file__))
-    shutil.copy(os.path.join(here, os.pardir, "panel", "Panel.qml"), os.path.join(out_dir, "Panel.qml"))
+    for name in PANEL_FILES:
+        shutil.copy(os.path.join(here, os.pardir, "panel", name), os.path.join(out_dir, name))
     with open(os.path.join(out_dir, "ATTRIBUTION.txt"), "w", encoding="utf-8") as f:
         f.write(ATTRIBUTION)
     print(f"{len(words)} words in {SHARDS} files, {total / 1e6:.0f} MB; biggest file {biggest / 1e3:.0f} kB")
