@@ -6,7 +6,7 @@ account**. The buttons and the way you use them are the same as upstream.
 
 | Button | Uses | Notes |
 |---|---|---|
-| **Dictionary** | An offline copy of Wiktionary on the tablet (English and French words, built from [kaikki.org](https://kaikki.org/dictionary/)'s extracts), then [Wiktionary's REST API](https://en.wiktionary.org/api/rest_v1/) online for anything it doesn't have | Shows English and French senses first, so a French word gets its English meaning, and French nouns show their gender. Tries the word as selected, then in lower case, then without a French elision (`l'`, `d'`, `qu'`...), and rejoins words hyphenated across a line break. Online, if Wiktionary refuses the request, it falls back to the [Free Dictionary API](https://dictionaryapi.dev/) (English only). Without the offline copy it simply looks everything up online. |
+| **Dictionary** | An offline copy of Wiktionary on the tablet (English and French words, built from [kaikki.org](https://kaikki.org/dictionary/)'s extracts), then [Wiktionary's REST API](https://en.wiktionary.org/api/rest_v1/) online for anything it doesn't have | Opens the whole entry in a panel over the page: every meaning, examples with translations, and, from the offline copy, pronunciation, forms (plurals, French genders, verb forms) and etymology. English and French entries come first, so a French word gets its English meaning. Tries the word as selected, then in lower case, then without a French elision (`l'`, `d'`, `qu'`...), and rejoins words hyphenated across a line break. Online, if Wiktionary refuses the request, it falls back to the [Free Dictionary API](https://dictionaryapi.dev/) (English only). Without the offline copy it looks everything up online, and without the panel it shows a one-line summary at the bottom of the screen. |
 | **Translate** | Google Translate's keyless web endpoint (`translate.googleapis.com`, `client=gtx`, the one browser extensions use) | Detects the language. English is translated into French, anything else into English. If Google refuses, it falls back to [MyMemory](https://mymemory.translated.net/doc/spec.php)'s anonymous API (about 5000 characters a day). |
 
 With the offline copy installed, Dictionary works without Wi-Fi for the
@@ -24,19 +24,34 @@ are upstream's, unchanged, and still call the Claude API.
 1. Copy `3.29.1.0/dictionaryEnglish.qmd` to
    `/home/root/xovi/exthome/qt-resource-rebuilder/` on the tablet. There
    is nothing to edit first.
-2. Optional, for the offline dictionary: build it and copy it over (below).
+2. Optional, for the offline dictionary and the panel: download it or build it (below).
 3. Restart xochitl through xovi: `/home/root/xovi/start`.
 4. Select text with the selection tool in Select mode, pressing and
    holding before you drag. Then tap **Dictionary** or **Translate**.
 
-### The offline dictionary
+### The offline dictionary and the panel
 
 The quickest way is the prebuilt copy in this fork's
-[dictionary-2026-10-01 release](https://github.com/yeled/RemarkableDictionary/releases/tag/dictionary-2026-10-01)
-(41.5 MB download, 143 MB unpacked). On the tablet, no restart needed:
+[dictionary-full-2026-10-01 release](https://github.com/yeled/RemarkableDictionary/releases/tag/dictionary-full-2026-10-01)
+(120 MB download, 333 MB unpacked, about 470 MB on disk). It includes
+`Panel.qml`. On the tablet, this replaces any earlier copy:
 
 ```sh
-mkdir -p /home/root/.local/share && wget -qO- https://github.com/yeled/RemarkableDictionary/releases/download/dictionary-2026-10-01/remarkable-dictionary.tar.gz | tar -xzf - -C /home/root/.local/share
+rm -rf /home/root/.local/share/remarkable-dictionary; mkdir -p /home/root/.local/share && wget -qO- https://github.com/yeled/RemarkableDictionary/releases/download/dictionary-full-2026-10-01/remarkable-dictionary-full.tar.gz | tar -xzf - -C /home/root/.local/share
+```
+
+Then restart xochitl (`systemctl reset-failed xochitl; /home/root/xovi/start`).
+The earlier [dictionary-2026-10-01](https://github.com/yeled/RemarkableDictionary/releases/tag/dictionary-2026-10-01)
+release (one meaning per entry, 8192 files in one folder) only works with
+the qmd from before the panel.
+
+The panel is `panel/Panel.qml` in this repository, plain QML that the mod
+loads from the dictionary folder. To change how it looks, edit it and copy
+it to `/home/root/.local/share/remarkable-dictionary/Panel.qml`, then
+restart xochitl; the mod itself doesn't need reinstalling. On the tablet:
+
+```sh
+wget -O /home/root/.local/share/remarkable-dictionary/Panel.qml https://raw.githubusercontent.com/yeled/RemarkableDictionary/keyless/panel/Panel.qml
 ```
 
 To build it yourself instead:
@@ -54,8 +69,10 @@ tar -C build -czf - remarkable-dictionary | \
     ssh root@<your-tablet-ip> 'mkdir -p /home/root/.local/share && tar -C /home/root/.local/share -xzf -'
 ```
 
-It keeps each Wiktionary entry's part of speech and first meaning, in 8192
-small QML files that the mod loads one at a time. The data is Wiktionary's,
+It keeps up to 12 meanings of each Wiktionary entry, two examples per
+meaning, pronunciation, main forms and etymology, in 65,536 small QML files
+in 256 folders, which the mod loads one at a time. The build copies
+`panel/Panel.qml` and an `ATTRIBUTION.txt` in too. The data is Wiktionary's,
 under CC BY-SA 4.0 and the GFDL; it isn't in this repository.
 
 Debug lines go to the journal (`journalctl -u xochitl | grep '\[dict\]'`).
