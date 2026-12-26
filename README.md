@@ -31,6 +31,16 @@ are upstream's, unchanged, and still call the Claude API.
 
 ### The offline dictionary
 
+The quickest way is the prebuilt copy in this fork's
+[dictionary-2026-10-01 release](https://github.com/yeled/RemarkableDictionary/releases/tag/dictionary-2026-10-01)
+(41.5 MB download, 143 MB unpacked). On the tablet, no restart needed:
+
+```sh
+mkdir -p /home/root/.local/share && wget -qO- https://github.com/yeled/RemarkableDictionary/releases/download/dictionary-2026-10-01/remarkable-dictionary.tar.gz | tar -xzf - -C /home/root/.local/share
+```
+
+To build it yourself instead:
+
 Download kaikki.org's English and French extracts of English Wiktionary
 (`kaikki.org-dictionary-English.jsonl.gz`, about 530 MB, and
 `kaikki.org-dictionary-French.jsonl.gz`, about 60 MB, from
