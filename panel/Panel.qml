@@ -12,13 +12,33 @@ import QtQuick
 
 Item {
     id: panel
-    anchors.fill: parent
+    // The item the mod passes as parent may not have the screen's size: on the
+    // Move (OS 3.29.1.0) it had the width but no height, so the card collapsed.
+    // Size the panel from the window instead, falling back to the parent and a
+    // 16:9 screen. The parent is at the screen's top left.
+    readonly property real screenWidth: Window.width > 0 ? Window.width : (parent ? parent.width : 0)
+    readonly property real screenHeight: Window.height > 0 ? Window.height
+                                         : (parent && parent.height > 0 ? parent.height : screenWidth * 16 / 9)
+    x: 0
+    y: 0
+    width: screenWidth
+    height: screenHeight
     z: 100000
 
     property string word: ""
     property var entries: []
     property string credit: "Wiktionary, CC BY-SA"
-    readonly property real unit: Math.max(12, Math.round(Math.min(width, height) / 28))
+    readonly property real unit: Math.max(10, Math.round(Math.min(width, height) / 28))
+
+    // One journal line with the sizes, for checking the layout on a tablet.
+    Timer {
+        interval: 500
+        running: true
+        onTriggered: console.log("[dict] panel size: window " + panel.Window.width + "x" + panel.Window.height
+                                 + ", parent " + (panel.parent ? panel.parent.width + "x" + panel.parent.height : "none")
+                                 + ", panel " + panel.width + "x" + panel.height + ", unit " + panel.unit
+                                 + ", card " + card.height + ", content " + content.height)
+    }
     readonly property real small: Math.round(unit * 0.8)
     readonly property real stroke: Math.max(2, Math.round(unit / 10))
 
