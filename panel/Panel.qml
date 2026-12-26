@@ -18,6 +18,7 @@ Item {
 
     Component.onCompleted: {
         var error = Launch.open(Qt.resolvedUrl("PanelView.qml"), parent, { word: word, entries: entries });
-        console.log("[dict] panel " + (error ? "launch failed: " + error : "launched in the root context"));
+        if (error)
+            console.log("[dict] panel failed: " + error);
     }
 }

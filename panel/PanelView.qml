@@ -6,11 +6,12 @@
 //   { lang, pos, ipa, forms, etym, senses: [[meaning, [[example, translation], ...]], ...] }
 // (examples and translations are optional). Close dismisses it; Up and Down
 // turn its pages. Drawn for e-ink: black on white, no animation, no flick
-// momentum. Taps outside the card go to the page as usual.
+// momentum. Taps outside the card go to the page as usual. The entries are
+// laid out before the card is first drawn, so it appears once, at its final
+// size: redrawing it at another size leaves ghost lines on e-ink.
 //
-// Every step writes a "[dict] panel" line to the journal
-// (journalctl -u xochitl | grep dict), so a tablet that misbehaves shows
-// how far the panel got.
+// It writes one line to the journal when it opens
+// (journalctl -u xochitl | grep dict).
 import QtQuick
 
 Item {
@@ -36,57 +37,19 @@ Item {
     readonly property real small: Math.round(unit * 0.8)
     readonly property real stroke: Math.max(2, Math.round(unit / 10))
 
-    function log(message) {
-        console.log("[dict] panel " + message);
-    }
-    // Logs the layout once per event loop pass, however often it changes.
-    function report() {
-        var h = body.item ? body.item.height : -1;
-        log("layout: card " + card.width + "x" + card.height + ", entries " + h
-            + (body.item ? " (" + body.item.children.length + " items)" : "")
-            + ", text " + flick.contentHeight + ", pages " + footer.pages);
-    }
     function close() {
-        log("closing");
         panel.visible = false;
         panel.destroy();
     }
     function turn(pages) {
         flick.contentY = Math.max(0, Math.min(flick.last, flick.contentY + pages * flick.step));
-        log("page " + footer.page + " of " + footer.pages);
     }
     function esc(s) {
         return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     }
 
-    // Notes any touch on the screen while the panel is up, without taking it
-    // from the page, to show whether input reaches the panel at all.
-    PointHandler {
-        onActiveChanged: if (active) panel.log("touch at " + Math.round(point.position.x) + "," + Math.round(point.position.y)
-                                               + " by " + (point.device ? point.device.name || point.device.type : "?"))
-    }
-
-    Component.onCompleted: {
-        try {
-            log("created: window " + Window.width + "x" + Window.height
-                + ", screen " + Screen.width + "x" + Screen.height + " at " + Screen.devicePixelRatio
-                + ", parent " + String(parent) + " " + (parent ? parent.width + "x" + parent.height
-                    + " at " + parent.x + "," + parent.y + " scale " + parent.scale : "")
-                + ", panel " + width + "x" + height + ", unit " + unit
-                + ", " + (entries ? entries.length : "no") + " entries");
-        } catch (e) {
-            log("created, but logging failed: " + e);
-        }
-        Qt.callLater(panel.loadEntries);
-    }
-    // The meanings are laid out after the card is drawn, so the journal shows
-    // whether the card itself or its contents is the problem. Qt.callLater,
-    // not a Timer: on the Move, QML Timers never fire (they run on the
-    // animation clock, which xochitl doesn't drive).
-    function loadEntries() {
-        log("laying out the entries");
-        body.active = true;
-    }
+    Component.onCompleted: console.log("[dict] panel open: " + word + ", " + (entries ? entries.length : 0)
+                                       + " entries, window " + Window.width + "x" + Window.height + ", unit " + unit)
 
     component PanelButton: Rectangle {
         id: button
@@ -104,17 +67,11 @@ Item {
             color: "black"
             font.pixelSize: panel.unit
         }
-        // TapHandler, not MouseArea: on the Move no MouseArea in the panel ever
-        // responded to a finger. Buttons act on the press, not the release,
-        // in case the app takes the rest of the touch away.
+        // A TapHandler takes finger, pen and mouse alike. Buttons act on the
+        // press: on e-ink the screen can't show a button going down anyway.
         TapHandler {
             enabled: button.enabled
-            onPressedChanged: {
-                if (!pressed)
-                    return;
-                panel.log("press on " + button.label);
-                button.tapped();
-            }
+            onPressedChanged: if (pressed) button.tapped()
         }
     }
 
@@ -132,10 +89,10 @@ Item {
         readonly property real chrome: closeButton.height + footer.height + panel.stroke
                                        + Math.round(panel.unit * 0.6) * 3 + Math.round(panel.unit * 0.8)
                                        + Math.round(panel.unit * 0.4)
-        // 80% of the screen, or less for a short entry once it is laid out.
+        // As tall as the entries, up to 80% of the screen.
         readonly property real full: Math.round(panel.height * 0.8)
-        readonly property real fit: body.item && isFinite(body.item.height) && body.item.height > 0
-                                    ? Math.ceil(chrome + body.item.height) + 2 : full
+        readonly property real fit: isFinite(content.height) && content.height > 0
+                                    ? Math.ceil(chrome + content.height) + 2 : full
         x: panel.unit
         y: Math.round(panel.unit * 2.5)
         width: panel.width - 2 * panel.unit
@@ -143,7 +100,6 @@ Item {
         color: "white"
         border.color: "black"
         border.width: Math.max(2, Math.round(panel.unit / 7))
-        onHeightChanged: Qt.callLater(panel.report)
 
         // Touches on the card don't reach the page underneath. A TapHandler
         // can't stop them (the page's own handlers still see them); a
@@ -151,7 +107,6 @@ Item {
         MultiPointTouchArea {
             anchors.fill: parent
             mouseEnabled: true
-            onPressed: panel.log("press on the card")
         }
 
         PanelButton {
@@ -201,19 +156,88 @@ Item {
             anchors.bottomMargin: Math.round(panel.unit * 0.4)
             clip: true
             contentWidth: width
-            contentHeight: body.item ? body.item.height : 0
+            contentHeight: content.height
             boundsBehavior: Flickable.StopAtBounds
             flickDeceleration: 100000
             maximumFlickVelocity: 4000
 
-            Loader {
-                id: body
+            Column {
+                id: content
                 width: flick.width
-                active: false
-                sourceComponent: entriesView
-                onLoaded: {
-                    panel.log("entries loaded: " + item.height + " high");
-                    Qt.callLater(panel.report);
+                spacing: panel.unit
+
+                Repeater {
+                    model: panel.entries
+                    delegate: Column {
+                        id: entry
+                        required property var modelData
+                        width: content.width
+                        spacing: Math.round(panel.unit * 0.3)
+
+                        Text {
+                            width: parent.width
+                            textFormat: Text.StyledText
+                            wrapMode: Text.Wrap
+                            color: "black"
+                            font.pixelSize: panel.unit
+                            text: "<b>" + panel.esc(entry.modelData.lang) + "</b> · <i>" + panel.esc(entry.modelData.pos) + "</i>"
+                                  + (entry.modelData.ipa ? "&nbsp;&nbsp;&nbsp;" + panel.esc(entry.modelData.ipa) : "")
+                        }
+                        Para {
+                            visible: !!entry.modelData.forms
+                            text: entry.modelData.forms || ""
+                            font.pixelSize: panel.small
+                        }
+                        Repeater {
+                            model: entry.modelData.senses || []
+                            delegate: Item {
+                                id: sense
+                                required property var modelData
+                                required property int index
+                                width: entry.width
+                                height: meaning.height
+                                Text {
+                                    id: number
+                                    width: Math.round(panel.unit * 1.35)
+                                    text: (sense.index + 1) + "."
+                                    color: "black"
+                                    font.pixelSize: panel.unit
+                                    lineHeight: 1.1
+                                }
+                                Column {
+                                    id: meaning
+                                    anchors.left: number.right
+                                    anchors.right: parent.right
+                                    spacing: Math.round(panel.unit * 0.15)
+                                    Para { text: sense.modelData[0] }
+                                    Repeater {
+                                        model: sense.modelData[1] || []
+                                        delegate: Column {
+                                            id: example
+                                            required property var modelData
+                                            width: meaning.width
+                                            leftPadding: Math.round(panel.unit * 0.8)
+                                            Para {
+                                                width: meaning.width - example.leftPadding
+                                                text: example.modelData[0]
+                                                font.italic: true
+                                            }
+                                            Para {
+                                                width: meaning.width - example.leftPadding
+                                                visible: !!example.modelData[1]
+                                                text: example.modelData[1] ? "— " + example.modelData[1] : ""
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Para {
+                            visible: !!entry.modelData.etym
+                            text: entry.modelData.etym || ""
+                            font.pixelSize: panel.small
+                        }
+                    }
                 }
             }
         }
@@ -259,90 +283,6 @@ Item {
                     label: "Down"
                     enabled: flick.contentY < flick.last - 1
                     onTapped: panel.turn(1)
-                }
-            }
-        }
-    }
-
-    Component {
-        id: entriesView
-        Column {
-            id: content
-            width: body.width
-            spacing: panel.unit
-            onHeightChanged: Qt.callLater(panel.report)
-
-            Repeater {
-                model: panel.entries
-                delegate: Column {
-                    id: entry
-                    required property var modelData
-                    width: content.width
-                    spacing: Math.round(panel.unit * 0.3)
-
-                    Text {
-                        width: parent.width
-                        textFormat: Text.StyledText
-                        wrapMode: Text.Wrap
-                        color: "black"
-                        font.pixelSize: panel.unit
-                        text: "<b>" + panel.esc(entry.modelData.lang) + "</b> · <i>" + panel.esc(entry.modelData.pos) + "</i>"
-                              + (entry.modelData.ipa ? "&nbsp;&nbsp;&nbsp;" + panel.esc(entry.modelData.ipa) : "")
-                    }
-                    Para {
-                        visible: !!entry.modelData.forms
-                        text: entry.modelData.forms || ""
-                        font.pixelSize: panel.small
-                    }
-                    Repeater {
-                        model: entry.modelData.senses || []
-                        delegate: Item {
-                            id: sense
-                            required property var modelData
-                            required property int index
-                            width: entry.width
-                            height: meaning.height
-                            Text {
-                                id: number
-                                width: Math.round(panel.unit * 1.35)
-                                text: (sense.index + 1) + "."
-                                color: "black"
-                                font.pixelSize: panel.unit
-                                lineHeight: 1.1
-                            }
-                            Column {
-                                id: meaning
-                                anchors.left: number.right
-                                anchors.right: parent.right
-                                spacing: Math.round(panel.unit * 0.15)
-                                Para { text: sense.modelData[0] }
-                                Repeater {
-                                    model: sense.modelData[1] || []
-                                    delegate: Column {
-                                        id: example
-                                        required property var modelData
-                                        width: meaning.width
-                                        leftPadding: Math.round(panel.unit * 0.8)
-                                        Para {
-                                            width: meaning.width - example.leftPadding
-                                            text: example.modelData[0]
-                                            font.italic: true
-                                        }
-                                        Para {
-                                            width: meaning.width - example.leftPadding
-                                            visible: !!example.modelData[1]
-                                            text: example.modelData[1] ? "— " + example.modelData[1] : ""
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    Para {
-                        visible: !!entry.modelData.etym
-                        text: entry.modelData.etym || ""
-                        font.pixelSize: panel.small
-                    }
                 }
             }
         }
