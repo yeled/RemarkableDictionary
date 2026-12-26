@@ -1,3 +1,98 @@
+# reMarkable Dictionary & Translate, keyless fork
+
+This fork of [Verandi/RemarkableDictionary](https://github.com/Verandi/RemarkableDictionary)
+changes **`3.29.1.0/dictionaryEnglish.qmd`** so it needs **no API key and no
+account**. The buttons and the way you use them are the same as upstream.
+
+| Button | Uses | Notes |
+|---|---|---|
+| **Dictionary** | An offline copy of Wiktionary on the tablet (English and French words, built from [kaikki.org](https://kaikki.org/dictionary/)'s extracts), then [Wiktionary's REST API](https://en.wiktionary.org/api/rest_v1/) online for anything it doesn't have | Opens the whole entry in a panel over the page: every meaning, examples with translations, and, from the offline copy, pronunciation, forms (plurals, French genders, verb forms) and etymology. English and French entries come first, so a French word gets its English meaning. Tries the word as selected, then in lower case, then without a French elision (`l'`, `d'`, `qu'`...), and rejoins words hyphenated across a line break. Online, if Wiktionary refuses the request, it falls back to the [Free Dictionary API](https://dictionaryapi.dev/) (English only). Without the offline copy it looks everything up online, and without the panel it shows a one-line summary at the bottom of the screen. |
+| **Translate** | Google Translate's keyless web endpoint (`translate.googleapis.com`, `client=gtx`, the one browser extensions use) | Detects the language. English is translated into French, anything else into English. If Google refuses, it falls back to [MyMemory](https://mymemory.translated.net/doc/spec.php)'s anonymous API (about 5000 characters a day). |
+
+With the offline copy installed, Dictionary works without Wi-Fi for the
+words it has, and only what it can't find is sent online. Translate always
+needs Wi-Fi, and what you select for it is sent to those services.
+MyMemory keeps what it translates in its translation memory, and its
+answers for English text are sometimes another sentence's translation.
+That's why it is only the fallback.
+
+Only the 3.29.1.0 file is keyless. The `3.25.1.1` and `3.27.X.X` folders
+are upstream's, unchanged, and still call the Claude API.
+
+### Install (xovi and qt-resource-rebuilder already set up)
+
+1. Copy `3.29.1.0/dictionaryEnglish.qmd` to
+   `/home/root/xovi/exthome/qt-resource-rebuilder/` on the tablet. There
+   is nothing to edit first.
+2. Optional, for the offline dictionary and the panel: download it or build it (below).
+3. Restart xochitl through xovi: `/home/root/xovi/start`.
+4. Select text with the selection tool in Select mode, pressing and
+   holding before you drag. Then tap **Dictionary** or **Translate**.
+
+### The offline dictionary and the panel
+
+The quickest way is the prebuilt copy in this fork's
+[dictionary-full-2026-10-01 release](https://github.com/yeled/RemarkableDictionary/releases/tag/dictionary-full-2026-10-01)
+(120 MB download, 333 MB unpacked, about 470 MB on disk). It includes
+the panel. On the tablet, this replaces any earlier copy:
+
+```sh
+rm -rf /home/root/.local/share/remarkable-dictionary; mkdir -p /home/root/.local/share && wget -qO- https://github.com/yeled/RemarkableDictionary/releases/download/dictionary-full-2026-10-01/remarkable-dictionary-full.tar.gz | tar -xzf - -C /home/root/.local/share
+```
+
+Then restart xochitl (`systemctl reset-failed xochitl; /home/root/xovi/start`).
+The earlier [dictionary-2026-10-01](https://github.com/yeled/RemarkableDictionary/releases/tag/dictionary-2026-10-01)
+release (one meaning per entry, 8192 files in one folder) only works with
+the qmd from before the panel.
+
+The panel is the three files in `panel/`, plain QML and JavaScript that
+the mod loads from the dictionary folder. `PanelView.qml` is the panel
+itself; to change how it looks, edit it and copy it to
+`/home/root/.local/share/remarkable-dictionary/`, then restart xochitl. The
+mod itself doesn't need reinstalling. To update all three on the tablet:
+
+```sh
+cd /home/root/.local/share/remarkable-dictionary && for f in Panel.qml PanelView.qml launch.js; do wget -O $f https://raw.githubusercontent.com/yeled/RemarkableDictionary/keyless/panel/$f; done
+```
+
+GitHub's raw links can serve an old copy for a few minutes after a push;
+a commit id in place of `keyless` avoids that.
+
+Why three files: the mod runs inside the text-selection popup, and xochitl
+tears the popup down as soon as the selection closes. Anything created in
+the popup's QML context stays on screen but stops working: no taps, no
+timers, no layout updates. So `Panel.qml`, which the mod creates, only
+hands the word and entries to `launch.js`, a `.pragma library` script.
+`Qt.createComponent` called from such a script uses the engine's root
+context, which lasts as long as the app, and opens `PanelView.qml` there.
+
+To build it yourself instead:
+
+Download kaikki.org's English and French extracts of English Wiktionary
+(`kaikki.org-dictionary-English.jsonl.gz`, about 530 MB, and
+`kaikki.org-dictionary-French.jsonl.gz`, about 60 MB, from
+[kaikki.org/dictionary/English](https://kaikki.org/dictionary/English/)
+and [.../French](https://kaikki.org/dictionary/French/)), then build and copy:
+
+```sh
+python3 -I tools/build_offline_dictionary.py build/remarkable-dictionary \
+    kaikki.org-dictionary-English.jsonl.gz kaikki.org-dictionary-French.jsonl.gz
+tar -C build -czf - remarkable-dictionary | \
+    ssh root@<your-tablet-ip> 'mkdir -p /home/root/.local/share && tar -C /home/root/.local/share -xzf -'
+```
+
+It keeps up to 12 meanings of each Wiktionary entry, two examples per
+meaning, pronunciation, main forms and etymology, in 65,536 small QML files
+in 256 folders, which the mod loads one at a time. The build copies
+the panel's files and an `ATTRIBUTION.txt` in too. The data is Wiktionary's,
+under CC BY-SA 4.0 and the GFDL; it isn't in this repository.
+
+Debug lines go to the journal (`journalctl -u xochitl | grep '\[dict\]'`).
+
+---
+
+*The rest of this README is upstream's and describes the Claude API version.*
+
 # reMarkable Dictionary & Translate Extension
 
 Adds two buttons — **Dictionary** and **Translate** — to the text selection popup menu in reMarkable's xochitl interface. When you select a word or phrase, you can instantly get its definition or an English translation, powered by the [Anthropic Claude API](https://www.anthropic.com/api).
