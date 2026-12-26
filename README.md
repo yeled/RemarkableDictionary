@@ -6,10 +6,12 @@ account**. The buttons and the way you use them are the same as upstream.
 
 | Button | Uses | Notes |
 |---|---|---|
-| **Dictionary** | [Wiktionary's REST API](https://en.wiktionary.org/api/rest_v1/) (`en.wiktionary.org`) | Shows English and French senses first, so a French word gets its English meaning. Tries the word as selected, then in lower case, then without a French elision (`l'`, `d'`, `qu'`...), and rejoins words hyphenated across a line break. If Wiktionary refuses the request, it falls back to the [Free Dictionary API](https://dictionaryapi.dev/) (English only). |
+| **Dictionary** | An offline copy of Wiktionary on the tablet (English and French words, built from [kaikki.org](https://kaikki.org/dictionary/)'s extracts), then [Wiktionary's REST API](https://en.wiktionary.org/api/rest_v1/) online for anything it doesn't have | Shows English and French senses first, so a French word gets its English meaning, and French nouns show their gender. Tries the word as selected, then in lower case, then without a French elision (`l'`, `d'`, `qu'`...), and rejoins words hyphenated across a line break. Online, if Wiktionary refuses the request, it falls back to the [Free Dictionary API](https://dictionaryapi.dev/) (English only). Without the offline copy it simply looks everything up online. |
 | **Translate** | Google Translate's keyless web endpoint (`translate.googleapis.com`, `client=gtx`, the one browser extensions use) | Detects the language. English is translated into French, anything else into English. If Google refuses, it falls back to [MyMemory](https://mymemory.translated.net/doc/spec.php)'s anonymous API (about 5000 characters a day). |
 
-What you select is sent to those services, so both buttons need Wi-Fi.
+With the offline copy installed, Dictionary works without Wi-Fi for the
+words it has, and only what it can't find is sent online. Translate always
+needs Wi-Fi, and what you select for it is sent to those services.
 MyMemory keeps what it translates in its translation memory, and its
 answers for English text are sometimes another sentence's translation.
 That's why it is only the fallback.
@@ -22,9 +24,29 @@ are upstream's, unchanged, and still call the Claude API.
 1. Copy `3.29.1.0/dictionaryEnglish.qmd` to
    `/home/root/xovi/exthome/qt-resource-rebuilder/` on the tablet. There
    is nothing to edit first.
-2. Restart xochitl through xovi: `/home/root/xovi/start`.
-3. Select text with the selection tool in Select mode, pressing and
+2. Optional, for the offline dictionary: build it and copy it over (below).
+3. Restart xochitl through xovi: `/home/root/xovi/start`.
+4. Select text with the selection tool in Select mode, pressing and
    holding before you drag. Then tap **Dictionary** or **Translate**.
+
+### The offline dictionary
+
+Download kaikki.org's English and French extracts of English Wiktionary
+(`kaikki.org-dictionary-English.jsonl.gz`, about 530 MB, and
+`kaikki.org-dictionary-French.jsonl.gz`, about 60 MB, from
+[kaikki.org/dictionary/English](https://kaikki.org/dictionary/English/)
+and [.../French](https://kaikki.org/dictionary/French/)), then build and copy:
+
+```sh
+python3 -I tools/build_offline_dictionary.py build/remarkable-dictionary \
+    kaikki.org-dictionary-English.jsonl.gz kaikki.org-dictionary-French.jsonl.gz
+tar -C build -czf - remarkable-dictionary | \
+    ssh root@<your-tablet-ip> 'mkdir -p /home/root/.local/share && tar -C /home/root/.local/share -xzf -'
+```
+
+It keeps each Wiktionary entry's part of speech and first meaning, in 8192
+small QML files that the mod loads one at a time. The data is Wiktionary's,
+under CC BY-SA 4.0 and the GFDL; it isn't in this repository.
 
 Debug lines go to the journal (`journalctl -u xochitl | grep '\[dict\]'`).
 
