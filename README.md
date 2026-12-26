@@ -1,3 +1,37 @@
+# reMarkable Dictionary & Translate, keyless fork
+
+This fork of [Verandi/RemarkableDictionary](https://github.com/Verandi/RemarkableDictionary)
+changes **`3.29.1.0/dictionaryEnglish.qmd`** so it needs **no API key and no
+account**. The buttons and the way you use them are the same as upstream.
+
+| Button | Uses | Notes |
+|---|---|---|
+| **Dictionary** | [Wiktionary's REST API](https://en.wiktionary.org/api/rest_v1/) (`en.wiktionary.org`) | Shows English and French senses first, so a French word gets its English meaning. Tries the word as selected, then in lower case, then without a French elision (`l'`, `d'`, `qu'`...), and rejoins words hyphenated across a line break. If Wiktionary refuses the request, it falls back to the [Free Dictionary API](https://dictionaryapi.dev/) (English only). |
+| **Translate** | Google Translate's keyless web endpoint (`translate.googleapis.com`, `client=gtx`, the one browser extensions use) | Detects the language. English is translated into French, anything else into English. If Google refuses, it falls back to [MyMemory](https://mymemory.translated.net/doc/spec.php)'s anonymous API (about 5000 characters a day). |
+
+What you select is sent to those services, so both buttons need Wi-Fi.
+MyMemory keeps what it translates in its translation memory, and its
+answers for English text are sometimes another sentence's translation.
+That's why it is only the fallback.
+
+Only the 3.29.1.0 file is keyless. The `3.25.1.1` and `3.27.X.X` folders
+are upstream's, unchanged, and still call the Claude API.
+
+### Install (xovi and qt-resource-rebuilder already set up)
+
+1. Copy `3.29.1.0/dictionaryEnglish.qmd` to
+   `/home/root/xovi/exthome/qt-resource-rebuilder/` on the tablet. There
+   is nothing to edit first.
+2. Restart xochitl through xovi: `/home/root/xovi/start`.
+3. Select text with the selection tool in Select mode, pressing and
+   holding before you drag. Then tap **Dictionary** or **Translate**.
+
+Debug lines go to the journal (`journalctl -u xochitl | grep '\[dict\]'`).
+
+---
+
+*The rest of this README is upstream's and describes the Claude API version.*
+
 # reMarkable Dictionary & Translate Extension
 
 Adds two buttons — **Dictionary** and **Translate** — to the text selection popup menu in reMarkable's xochitl interface. When you select a word or phrase, you can instantly get its definition or an English translation, powered by the [Anthropic Claude API](https://www.anthropic.com/api).
