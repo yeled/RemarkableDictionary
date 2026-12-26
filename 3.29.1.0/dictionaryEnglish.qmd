@@ -165,6 +165,8 @@ INSERT {
             var LIMIT = 280;
             var DICT = "file:///home/root/.local/share/remarkable-dictionary/";
             var NAMES = { en: "English", fr: "French" };
+            var top = null;
+            try { top = glyphDictionary; while (top.parent) top = top.parent; } catch (e) { top = null; }
             ~&233724020023100&~.log("[dict] define: " + raw);
 
             function say(text, sticky) {
@@ -225,10 +227,14 @@ INSERT {
                     h ^= key.charCodeAt(i);
                     h = Math.imul(h, 0x01000193) >>> 0;
                 }
-                return ("000" + (h % 8192).toString(16)).slice(-4);
+                return ("000" + (h % 65536).toString(16)).slice(-4);
+            }
+            function item(lang, pos, list, ipa, forms, etym) {
+                return { lang: lang, pos: pos, def: list[0][0], senses: list, ipa: ipa || "", forms: forms || "", etym: etym || "" };
             }
             function local(w) {
-                var comp = Qt.createComponent(DICT + shard(w.toLowerCase()) + ".qml");
+                var name = shard(w.toLowerCase());
+                var comp = Qt.createComponent(DICT + name.slice(0, 2) + "/" + name + ".qml");
                 if (comp.status !== Component.Ready) {
                     ~&233724020023100&~.log("[dict] no offline dictionary: " + comp.errorString());
                     return null;
@@ -241,7 +247,7 @@ INSERT {
                     for (var i = 0; i < rows.length; i++) {
                         var row = rows[i];
                         var code = row[0];
-                        out.push({ lang: NAMES[code] || code, pos: row[1], def: row[2] });
+                        out.push(item(NAMES[code] || code, row[1], row[5], row[2], row[3], row[4]));
                     }
                 }
                 obj.destroy();
@@ -264,13 +270,24 @@ INSERT {
                     for (j = 0; j < entries.length; j++) {
                         var entry = entries[j];
                         var defs = entry.definitions || [];
-                        for (d = 0; d < defs.length; d++) {
+                        var list = [];
+                        for (d = 0; d < defs.length && list.length < 12; d++) {
                             var t = plain(defs[d].definition || "");
-                            if (t) {
-                                out.push({ lang: entry.language || key, pos: String(entry.partOfSpeech || "").toLowerCase(), def: t });
-                                break;
+                            if (!t) continue;
+                            var exs = [], e, x;
+                            var pe = defs[d].parsedExamples || [];
+                            for (e = 0; e < pe.length && exs.length < 2; e++) {
+                                x = plain(pe[e].example || "");
+                                if (x) exs.push(pe[e].translation ? [x, plain(pe[e].translation)] : [x]);
                             }
+                            var ex = defs[d].examples || [];
+                            for (e = 0; e < ex.length && !pe.length && exs.length < 2; e++) {
+                                x = plain(ex[e] || "");
+                                if (x) exs.push([x]);
+                            }
+                            list.push(exs.length ? [t, exs] : [t]);
                         }
+                        if (list.length) out.push(item(entry.language || key, String(entry.partOfSpeech || "").toLowerCase(), list));
                     }
                 }
                 return out;
@@ -302,6 +319,27 @@ INSERT {
                 }
                 return out;
             }
+            function openPanel(head, list) {
+                if (!top) return false;
+                var comp = Qt.createComponent(DICT + "Panel.qml");
+                if (comp.status !== Component.Ready) {
+                    ~&233724020023100&~.log("[dict] no panel: " + comp.errorString());
+                    return false;
+                }
+                var obj = comp.createObject(top, { word: head, entries: list });
+                if (!obj) {
+                    ~&233724020023100&~.log("[dict] panel failed: " + comp.errorString());
+                    return false;
+                }
+                if (!closed) { closed = true; _h.~&214622501183&~(); }
+                _nb.~&1005189986693850405&~ = false;
+                _mt.~&233743006639214&~();
+                ~&233724020023100&~.log("[dict] panel: " + head + ", " + list.length + " entries");
+                return true;
+            }
+            function show(head, list) {
+                if (!openPanel(head, list)) finish(format(head, list), true);
+            }
 
             _nb.~&16299287846731412336&~ = { ~&233736549263054&~: "Looking up\u2026" };
             _nb.~&1005189986693850405&~ = true;
@@ -332,12 +370,18 @@ INSERT {
                         for (var i = 0; i < body.length; i++) {
                             var ms = body[i].meanings || [];
                             for (var j = 0; j < ms.length; j++) {
-                                var ds = ms[j].definitions || [];
-                                if (ds.length && ds[0].definition) list.push({ lang: "English", pos: String(ms[j].partOfSpeech || ""), def: plain(ds[0].definition) });
+                                var ds = ms[j].definitions || [], got = [];
+                                for (var k = 0; k < ds.length && got.length < 12; k++) {
+                                    if (!ds[k].definition) continue;
+                                    var pair = [plain(ds[k].definition)];
+                                    if (ds[k].example) { var exl = []; exl.push([plain(ds[k].example)]); pair.push(exl); }
+                                    got.push(pair);
+                                }
+                                if (got.length) list.push(item("English", String(ms[j].partOfSpeech || ""), got));
                             }
                         }
                     }
-                    if (list.length) finish(format(c, list), true);
+                    if (list.length) show(c, list);
                     else finish("No entry for \u201c" + c + "\u201d.", true);
                 });
             }
@@ -345,7 +389,7 @@ INSERT {
             var next = 0;
             function lookup() {
                 if (next >= cands.length) {
-                    if (proper.length) finish(format(word, proper), true);
+                    if (proper.length) show(word, proper);
                     else finish("No entry for \u201c" + word + "\u201d in Wiktionary.", true);
                     return;
                 }
@@ -357,7 +401,7 @@ INSERT {
                     if (!list.length) { lookup(); return; }
                     var common = list.filter(function(x) { return x.pos !== "proper noun"; });
                     if (!common.length && next < cands.length) { proper = list; lookup(); return; }
-                    finish(format(c, common.length ? list.concat(proper) : list), true);
+                    show(c, common.length ? list.concat(proper) : list);
                 });
             }
             var offlineMiss = false;
@@ -369,10 +413,10 @@ INSERT {
                     if (!list.length) continue;
                     var common = list.filter(function(x) { return x.pos !== "proper noun"; });
                     if (!common.length && i < cands.length - 1) { if (!held.length) held = list; continue; }
-                    finish(format(cands[i], common.length ? list.concat(held) : list), true);
+                    show(cands[i], common.length ? list.concat(held) : list);
                     return true;
                 }
-                if (held.length) { finish(format(word, held), true); return true; }
+                if (held.length) { show(word, held); return true; }
                 offlineMiss = true;
                 return false;
             }
